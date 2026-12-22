@@ -1,10 +1,21 @@
 <!DOCTYPE html>
-<!-- MiaoBuilds · Tool No.002 Guidance Reconciler v1 · English edition of KaiWuSuo zhiyin-duizhang v1 (origin fingerprint KWSYZ-4B7D) · miaobuilds.com -->
+<!-- MiaoBuilds · Tool No.002 Guidance Reconciler v1.2.2 · English edition of KaiWuSuo zhiyin-duizhang v1 (origin fingerprint KWSYZ-4B7D) · miaobuilds.com -->
 <html lang="en">
 <head>
 <meta charset="UTF-8">
 <meta name="viewport" content="width=device-width, initial-scale=1.0">
 <title>Guidance Reconciler · Tool No.002: Guidance vs. Actuals</title>
+<meta name="description" content="Guidance Reconciler: paste a company's guidance and its earnings release, and every guided metric is paired with the reported figure: Met, Beat, Missed, Basis check, or Not mentioned. Free, one file, runs locally.">
+<meta property="og:type" content="website">
+<meta property="og:url" content="https://miaobuilds.com/guidance-reconciler/">
+<meta property="og:title" content="Guidance Reconciler: Guidance vs. Actuals">
+<meta property="og:description" content="Check the guidance a company gave against what it later reported, line by line. Free, one file, runs locally.">
+<meta property="og:image" content="https://miaobuilds.com/og.png">
+<meta name="twitter:card" content="summary_large_image">
+<meta name="twitter:title" content="Guidance Reconciler: Guidance vs. Actuals">
+<meta name="twitter:description" content="Check the guidance a company gave against what it later reported, line by line. Free, one file, runs locally.">
+<meta name="twitter:image" content="https://miaobuilds.com/og.png">
+
 <style>
   :root { --navy:#0f3d3e; --gold:#c9a227; --ink:#1a1a1a; --mut:#777; --line:#e3e3e3;
           --ok:#1e7d32; --bad:#c62828; --warn:#b26a00; --gray:#666; }
@@ -46,9 +57,32 @@
   .archive, .foot { background:#fff; border:1px solid var(--line); border-radius:10px; padding:10px 14px; font-size:13px; line-height:1.7; margin-bottom:14px; }
   .summary { width:100%; height:110px; font-size:13px; }
   footer { font-size:12px; color:var(--mut); text-align:center; margin:20px 0 8px; line-height:1.8; }
+  .exportbar { display:none; }
+  .exportbar.show { display:flex; }
+  .print-meta { display:none; }
+  @media print {
+    @page { margin:14mm; }
+    body { background:#fff; }
+    .topbar, .intro, .cols, .toolbar, .no-print, footer { display:none !important; }
+    header { padding:0 0 10px; background:#fff; color:var(--ink); border-bottom:2px solid var(--navy); }
+    header .brand { color:var(--navy); }
+    header .sub { color:var(--mut); }
+    main { max-width:none; padding:10px 0 0; }
+    .print-meta { display:block; font-size:12px; color:var(--mut); margin:0 0 10px; }
+    .verdict, .pill { -webkit-print-color-adjust:exact; print-color-adjust:exact; }
+    table { border-radius:0; overflow:visible; }
+    thead { display:table-header-group; }
+    tr { page-break-inside:avoid; }
+    .archive, .foot { page-break-inside:avoid; }
+  }
 </style>
 </head>
 <body>
+<div class="topbar" style="background:#0f3d3e;color:#cfe0dd;font-size:13px;padding:8px 16px;display:flex;justify-content:space-between;align-items:center;">
+  <a href="/" style="color:#fff;text-decoration:none;font-weight:700;">&larr; MiaoBuilds</a>
+  <a href="https://github.com/MiaoBuilds/guidance-reconciler" style="color:#c9a227;text-decoration:none;font-weight:700;">View on GitHub</a>
+</div>
+<div class="intro" style="background:#eef4f3;color:#0f3d3e;font-size:14px;line-height:1.6;padding:10px 16px;">For anyone who follows earnings: check the guidance a company gave against what it reported, line by line. Runs locally in your browser; nothing is uploaded.</div>
 <header>
   <div class="brand">MIAOBUILDS</div>
   <h1>Guidance Reconciler · Tool No.002</h1>
@@ -70,37 +104,99 @@
     <button class="primary" id="run">Run reconciliation</button>
     <button class="ghost" id="demo">Load demo</button>
     <button class="ghost" id="clear">Clear</button>
-    <span class="hint">v1 works on pasted text only. An item is judged only when the basis aligns; anything it cannot judge is marked Basis check. A guidance item with no match in the actuals gets its own alarm.</span>
+    <span class="hint">v1.2.2 works on pasted text only. An item is judged only when the basis aligns; anything it cannot judge is marked Basis check. A guidance item with no match in the actuals gets its own alarm. Export (Markdown / CSV / print) appears after a run.</span>
   </div>
+  <div class="toolbar exportbar" id="exportBar">
+    <button class="ghost" id="copyMd">Copy Markdown</button>
+    <button class="ghost" id="dlMd">Download .md</button>
+    <button class="ghost" id="dlCsv">Download CSV</button>
+    <button class="ghost" id="printBtn">Print / PDF</button>
+    <span class="hint" id="exportStatus" aria-live="polite"></span>
+  </div>
+  <div class="print-meta" id="printMeta"></div>
   <div id="report"></div>
   <footer>
     MiaoBuilds · Building small tools with AI, in public<br>
-    Guidance Reconciler v1 · English edition · A single local file · No network · No upload
+    Guidance Reconciler v1.2.2 · A single local file · No network · No upload<br>
+    <a href="https://github.com/MiaoBuilds/guidance-reconciler/releases/download/v1.2.2/guidance-reconciler-en.html" style="color:#0f3d3e;">Download this file</a> · <a href="https://github.com/MiaoBuilds/guidance-reconciler" style="color:#0f3d3e;">View on GitHub</a>
   </footer>
 </main>
 <script>
 "use strict";
 /* ============ 值解析：金额 / 百分比 / 计数，统一量级 ============ */
-const SCALE = { billion:9, bn:9, b:9, million:6, m:6, k:3, "亿":8, "万":4 };
-const VAL_RE = /\$?\s?\d[\d,]*\.?\d*\s?(?:billion|million|bn|B|M|K|亿|万|%)?/g;
+/* v1.1: 符号与括号负数、币种、共用单位区间继承、连字符区间、
+   approximately 容差、at least / up to、GAAP 与 Non-GAAP 分开配对、
+   费用类指标方向性、cents 与 basis points。 */
+const SCALE = { billion:9, bn:9, b:9, million:6, m:6, thousand:3, k:3, "亿":8, "万":4 };
+const CUR_SYM = { "$":"$", "€":"€", "£":"£", "¥":"¥", "HK$":"HK$", "NT$":"NT$", "A$":"A$", "C$":"C$", "S$":"S$", "US$":"$" };
+const CUR_PRE_SRC = "(?:HK\\$|NT\\$|A\\$|C\\$|S\\$|US\\$|[$€£¥])";
+const CUR_SUF_SRC = "(?:yuan|renminbi|rmb|euros?|pounds?|dollars?)";
+const NUM_SRC = "\\d[\\d,]*\\.?\\d*";
+const SCALE_SRC = "(?:billion|million|thousand|bn|B|M|K|亿|万)(?![A-Za-z])";
+const SCALE_OPT = "(?:" + SCALE_SRC + ")?";
+const VAL_SRC =
+  "(?:\\(\\s*-?\\s*" + CUR_PRE_SRC + "?\\s?" + NUM_SRC + "\\s?" + SCALE_OPT + "\\s?%?\\)" +
+  "|-?\\s?" + CUR_PRE_SRC + "\\s?-?\\s?" + NUM_SRC + "\\s?" + SCALE_OPT +
+  "|-?\\s?" + NUM_SRC + "\\s?(?:%|percent\\b|percentage points\\b|pp\\b|cents?\\b|¢|basis points\\b|bps?\\b|" + SCALE_SRC + "(?:\\s?" + CUR_SUF_SRC + "\\b)?|" + CUR_SUF_SRC + "\\b)?)";
+const VAL_RE = new RegExp(VAL_SRC, "g");
+
+/* 解析单个值 token。返回 {v,kind,cur,raw,sign,rawNum,scaleExp} 或 null。
+   kind: "num" | "pct" | "pp" | "bp"；cur: 币种符号或 null；
+   scaleExp: 量级指数（无量级词为 null，供区间继承判断）。 */
 function parseVal(tok) {
-  const t = String(tok).trim();
-  const isPct = /%$/.test(t.replace(/\s/g, ""));
-  const m = t.replace(/[$,\s%]/g, "").match(/^(\d+\.?\d*)(billion|million|bn|B|M|K|亿|万)?$/i);
+  let t = String(tok).trim();
+  if (!/\d/.test(t)) return null;
+  let sign = 1, paren = false;
+  if (/^\(.*\)$/.test(t)) { paren = true; t = t.slice(1, -1).trim(); }
+  if (/^-/.test(t)) { sign = -1; t = t.replace(/^-\s?/, ""); }
+  let cur = null;
+  const curM = t.match(/^(HK\$|NT\$|A\$|C\$|S\$|US\$|[$€£¥])\s?/i);
+  if (curM) { cur = CUR_SYM[curM[1].toUpperCase()] || CUR_SYM[curM[1]]; t = t.slice(curM[0].length); }
+  if (/^-/.test(t)) { sign = -1; t = t.replace(/^-\s?/, ""); }
+  const m = t.match(/^(\d[\d,]*\.?\d*)\s?(billion|million|thousand|bn|B|M|K|亿|万|%|percent|percentage points|pp|cents?|¢|basis points|bps?)?\s?(yuan|renminbi|rmb|euros?|pounds?|dollars?)?$/i);
+  if (m && m[3] && !cur) cur = /yuan|renminbi|rmb/i.test(m[3]) ? "¥" : /euro/i.test(m[3]) ? "€" : /pound/i.test(m[3]) ? "£" : "$";
   if (!m) return null;
-  let v = parseFloat(m[1]);
+  const rawNum = parseFloat(m[1].replace(/,/g, ""));
   const unit = m[2] ? m[2].toLowerCase() : "";
-  if (isPct) return { v, kind: "pct", raw: tok.trim() };
-  if (unit) v *= Math.pow(10, SCALE[unit] || 0);
-  return { v, kind: "num", raw: tok.trim() };
+  let kind = "num", scaleExp = null, v = rawNum;
+  if (unit === "%" || unit === "percent") kind = "pct";
+  else if (unit === "percentage points" || unit === "pp") kind = "pp";
+  else if (unit === "basis points" || unit === "bp" || unit === "bps") kind = "bp";
+  else if (unit === "cent" || unit === "cents" || unit === "¢") { v = rawNum / 100; cur = cur || "$"; }
+  else if (unit) { scaleExp = SCALE[unit] || 0; v = rawNum * Math.pow(10, scaleExp); }
+  /* 括号负数：须带币种或量级词才算财务括号；裸 (5)、(14%) 不算负数 */
+  if (paren && (cur || scaleExp !== null)) sign = -1;
+  return { v: sign * v, kind, cur, raw: String(tok).trim(), sign, rawNum, scaleExp };
 }
+
+/* 区间两端互相继承：量级、币种、百分号（共用单位写法） */
+function inheritRange(a, b) {
+  if (a.kind === "num" && b.kind === "num") {
+    if (a.scaleExp === null && b.scaleExp !== null && a.rawNum < 1e6) {
+      a.scaleExp = b.scaleExp; a.v = a.sign * a.rawNum * Math.pow(10, b.scaleExp);
+    } else if (b.scaleExp === null && a.scaleExp !== null && b.rawNum < 1e6) {
+      b.scaleExp = a.scaleExp; b.v = b.sign * b.rawNum * Math.pow(10, a.scaleExp);
+    }
+    if (!a.cur && b.cur) a.cur = b.cur;
+    if (!b.cur && a.cur) b.cur = a.cur;
+  } else if (a.kind === "num" && (b.kind === "pct" || b.kind === "pp" || b.kind === "bp") && !a.cur && a.scaleExp === null) {
+    a.kind = b.kind; a.v = a.sign * a.rawNum;
+  } else if (b.kind === "num" && (a.kind === "pct" || a.kind === "pp" || a.kind === "bp") && !b.cur && b.scaleExp === null) {
+    b.kind = a.kind; b.v = b.sign * b.rawNum;
+  }
+  return a.kind === b.kind;
+}
+
 function fmtVal(x) {
   if (!x) return "—";
   if (x.kind === "pct") return trimNum(x.v) + "%";
-  const v = x.v;
-  if (Math.abs(v) >= 1e9) return "$" + trimNum(v / 1e9) + "B";
-  if (Math.abs(v) >= 1e6) return "$" + trimNum(v / 1e6) + "M";
-  return trimNum(v);
+  if (x.kind === "pp") return trimNum(x.v) + " pp";
+  if (x.kind === "bp") return trimNum(x.v) + "bp";
+  const v = x.v, s = v < 0 ? "-" : "", av = Math.abs(v), cur = x.cur || "";
+  if (av >= 1e9) return s + cur + trimNum(av / 1e9) + "B";
+  if (av >= 1e6) return s + cur + trimNum(av / 1e6) + "M";
+  if (av >= 1e3 && cur) return s + cur + trimNum(av / 1e3) + "K";
+  return s + cur + trimNum(av);
 }
 function trimNum(n) { return String(Math.round(n * 100) / 100); }
 function fmtItem(it) {
@@ -118,51 +214,149 @@ function splitSentences(text) {
 }
 
 /* ============ 指标词典 ============ */
+/* expense: 费用类指标，超上限是超支（miss），不是 beat */
 const METRICS = [
+  { key: "net_loss", label: "Net loss", re: /net loss|净亏损/i, want: "num", expense: true, loss: true },
+  { key: "op_loss", label: "Operating loss", re: /operating loss|营业亏损|经营亏损/i, want: "num", expense: true, loss: true },
+  { key: "tax_rate", label: "Effective tax rate", re: /effective tax rate|tax rate|实际税率|所得税率/i, want: "pct", expense: true },
+  { key: "interest_expense", label: "Interest expense", re: /interest expense|利息费用/i, want: "num", expense: true },
   { key: "gross_margin", label: "Gross margin", re: /gross margin|毛利率/i, want: "pct" },
   { key: "gross_profit", label: "Gross profit", re: /gross profit|毛利润/i, want: "num" },
   { key: "op_margin", label: "Operating margin", re: /operating margin|营业利润率/i, want: "pct" },
   { key: "op_income", label: "Operating income", re: /operating income|营业利润|经营利润/i, want: "num" },
   { key: "eps", label: "EPS", re: /earnings per share|diluted eps|\beps\b|每股收益/i, want: "num" },
   { key: "revenue", label: "Revenue", re: /\brevenue\b|net sales|营收|营业收入|总收入|收入/i, want: "num" },
-  { key: "opex", label: "Operating expenses", re: /operating expenses|opex|经营费用|营业费用/i, want: "num" },
-  { key: "capex", label: "Capital expenditures", re: /capital expenditures|capex|资本开支|资本支出/i, want: "num" },
+  { key: "rd", label: "R&D expenses", re: /research and development|R&D expenses|研发费用/i, want: "num", expense: true },
+  { key: "sga", label: "SG&A", re: /selling, general and administrative|SG&A|销售及管理费用/i, want: "num", expense: true },
+  { key: "opex", label: "Operating expenses", re: /operating expenses|opex|经营费用|营业费用/i, want: "num", expense: true },
+  { key: "capex", label: "Capital expenditures", re: /capital expenditures|capex|资本开支|资本支出/i, want: "num", expense: true },
   { key: "fcf", label: "Free cash flow", re: /free cash flow|自由现金流/i, want: "num" },
   { key: "net_income", label: "Net income", re: /net income|净利润/i, want: "num" },
   { key: "shipments", label: "Shipments", re: /shipments|出货量/i, want: "num" }
 ];
 const SEG_RE = /([A-Z][A-Za-z&/ -]{2,28}?)\s+revenue\b/g;
-const GROWTH_RE = /grow|growth|增长|上升|同比|环比/i;
+const GROWTH_RE = /grow|grew|grown|growth|增长|上升|同比|环比/i;
+const DECLINE_RE = /declin|fell|fall|drop|decreas|shrank|shrink|contract|slip|dip|下降|下跌|减少|下滑/i;
+/* 方向词紧贴百分比时，该百分比是变化量而非水平：decline 5% 存为 -5，
+   判定按带符号值比较（跌得比指引少 = beat）。"declined to 58%" 是水平，
+   方向词与数值之间隔着 to/at，不取负。 */
+function directionSign(sent, valStart) {
+  const before = sent.slice(Math.max(0, valStart - 45), valStart);
+  const tail = "(?:\\s+(?:of|by))?(?:\\s+(?:at least|up to|no less than|no more than|at most))?(?:\\s+(?:approximately|approx\\.?|about|around|roughly|nearly|~))?\\s*$";
+  if (new RegExp("\\b(?:decline[ds]?|declining|fell|falls?|falling|dropped|drops?|dropping|decreased?|decreasing|down|shrank|shrinks?|shrinking|contracted|contracts?|slipped|dipped)" + tail, "i").test(before)) return -1;
+  if (/(?:下降|下跌|减少|下滑)(?:了|约)?\s*$/.test(before)) return -1;
+  const after = sent.slice(valStart, valStart + 40);
+  if (/^[^%]{0,24}(?:%|percentage points|basis points|pp|bp)\s*(?:decline|drop|decrease|fall|contraction)\b/i.test(after)) return -1;
+  return 1;
+}
 const FUTURE_RE = /expects?|guidance|outlook|forecast|will be|预计|预期|展望|指引/i;
 const PAST_RE = /\bwas\b|\bwere\b|rose|reached|grew|totaled|reported|为|达|实现/i;
 
-/* 从一句里抽值表达式：先区间，后单值。返回 [{lo,hi,loVal,hiVal,span}] */
+/* 值前的限定词：approximately / at least / up to */
+function qualifierOf(sent, valStart) {
+  const before = sent.slice(Math.max(0, valStart - 45), valStart).toLowerCase();
+  if (/\bat least\b|no less than|minimum of|at a minimum|≥/.test(before)) return "atLeast";
+  if (/\bup to\b|no more than|at most|maximum of|≤/.test(before)) return "upTo";
+  /* below/less than/under = cap, breach is a miss even for revenue;
+     more than/above/exceed = floor. Anchored near the value so that
+     "over the quarter, revenue was $X" does not become a floor. */
+  const tailQ = before.slice(-32);
+  if (/(?:\bbelow|\bless than|\bunder|\bshort of)\s*(?:approximately\s*|approx\.?\s*|about\s*|around\s*)?$/.test(tailQ)) return "below";
+  if (/(?:\bmore than|\babove|\bexceed(?:s|ed)?|\bin excess of|\bover)\s*(?:approximately\s*|approx\.?\s*|about\s*|around\s*)?$/.test(tailQ)) return "above";
+  if (/approximately|approx\.?|\babout\b|\baround\b|roughly|nearly|~/.test(before)) return "approx";
+  return null;
+}
+
+/* GAAP / Non-GAAP 口径标记（adjusted 按 Non-GAAP 计） */
+function basisTagOf(sent, mentionAt, valStart, limitAt) {
+  const end = Math.min(sent.length, limitAt || sent.length, valStart + 80);
+  const win = sent.slice(Math.max(0, mentionAt - 30), Math.max(mentionAt, end)).toLowerCase();
+  let tag = null, last = -1;
+  const re = /non[-\s]?gaap|adjusted|\bgaap\b/g;
+  let m;
+  while ((m = re.exec(win))) {
+    if (m.index >= last) { last = m.index; tag = /gaap/.test(m[0]) && !/non/.test(m[0]) ? "gaap" : "nongaap"; }
+  }
+  return tag;
+}
+
+/* diluted vs basic share basis; constant-currency vs as-reported */
+function shareTagOf(sent, mentionAt, valStart, limitAt) {
+  const win = sent.slice(Math.max(0, mentionAt - 30), Math.min(sent.length, limitAt || sent.length, valStart + 60)).toLowerCase();
+  let tag = null, last = -1;
+  const re = /\bdiluted\b|\bbasic\b/g;
+  let m;
+  while ((m = re.exec(win))) { if (m.index >= last) { last = m.index; tag = m[0]; } }
+  return tag;
+}
+function ccTagOf(sent) {
+  const t = sent.toLowerCase();
+  if (/constant[\s-]?currency|currency[\s-]?neutral/.test(t)) return "constant";
+  if (/\bas reported\b|reported basis/.test(t)) return "reported";
+  return null;
+}
+/* 期间标记：quarter vs full year vs half，取离数值最近的一个 */
+function periodOf(sent, valStart) {
+  const pats = [
+    ["year", /full[\s-]?year|fiscal year|for the year|full fiscal|annual(?:ly)?\b|\bfy\s?\d{2,4}\b/gi],
+    ["half", /first half|second half|half[\s-]?year/gi],
+    ["quarter", /\bquarter\b|\bq[1-4]\b|quarterly/gi]
+  ];
+  let best = null, bestD = 1e9;
+  for (const [tag, re] of pats) {
+    let m;
+    while ((m = re.exec(sent))) {
+      const d = Math.abs(m.index - valStart);
+      if (d < bestD) { bestD = d; best = tag; }
+    }
+  }
+  return best;
+}
+
+/* 从一句里抽值表达式：先区间，后单值。返回 [{lo,hi,loVal,hiVal,kind,start,qualifier}] */
 function extractValues(sent) {
   const vals = [];
   const taken = [];
+  /* "raised revenue guidance from $8.0B to $8.6B": the new guidance is Y,
+     not the X-Y range. Same for lowered/cut/revised. */
+  const revRe = new RegExp("\\b(?:raised|lowered|cut|increased|reduced|revised)\\b[^.]{0,48}?\\bfrom\\s+(" + VAL_SRC + ")\\s+to\\s+(" + VAL_SRC + ")", "gi");
+  let rm;
+  while ((rm = revRe.exec(sent))) {
+    const a = parseVal(rm[1]), b = parseVal(rm[2]);
+    if (!a || !b) continue;
+    inheritRange(a, b);
+    taken.push([rm.index, rm.index + rm[0].length]);
+    vals.push({ lo: b.v, hi: b.v, loVal: b, hiVal: b, kind: b.kind,
+      start: rm.index + rm[0].lastIndexOf(rm[2]), qualifier: qualifierOf(sent, rm.index) });
+  }
   const rangeRes = [
-    new RegExp("between\\s+(" + VAL_RE.source.replace(/g$/, "") + ")\\s+and\\s+(" + VAL_RE.source.replace(/g$/, "") + ")", "gi"),
-    new RegExp("(" + VAL_RE.source.replace(/g$/, "") + ")\\s*(?:to|–|—|~|至|到)\\s*(" + VAL_RE.source.replace(/g$/, "") + ")", "gi")
+    new RegExp("between\\s+(" + VAL_SRC + ")\\s+and\\s+(" + VAL_SRC + ")", "gi"),
+    new RegExp("(" + VAL_SRC + ")\\s*(?:to|–|—|~|至|到)\\s*(" + VAL_SRC + ")", "gi"),
+    new RegExp("(" + VAL_SRC + ")\\s*-\\s*(" + VAL_SRC + ")", "g")
   ];
   for (const rr of rangeRes) {
     let m;
     while ((m = rr.exec(sent))) {
-      const a = parseVal(m[1]), b = parseVal(m[2]);
-      if (!a || !b || a.kind !== b.kind) continue;
       if (taken.some(t => m.index >= t[0] && m.index < t[1])) continue;
+      const a = parseVal(m[1]), b = parseVal(m[2]);
+      if (!a || !b) continue;
+      if (!inheritRange(a, b)) continue;
       taken.push([m.index, m.index + m[0].length]);
-      vals.push({ lo: Math.min(a.v, b.v), hi: Math.max(a.v, b.v), loVal: a.v <= b.v ? a : b, hiVal: a.v <= b.v ? b : a, kind: a.kind, start: m.index });
+      vals.push({
+        lo: Math.min(a.v, b.v), hi: Math.max(a.v, b.v),
+        loVal: a.v <= b.v ? a : b, hiVal: a.v <= b.v ? b : a,
+        kind: a.kind, start: m.index, qualifier: qualifierOf(sent, m.index)
+      });
     }
   }
-  const single = new RegExp(VAL_RE.source, "g");
+  const single = new RegExp(VAL_SRC, "g");
   let m2;
   while ((m2 = single.exec(sent))) {
     if (taken.some(t => m2.index >= t[0] && m2.index < t[1])) continue;
     const p = parseVal(m2[0]);
     if (!p) continue;
-    if (!/\d/.test(m2[0])) continue;
     taken.push([m2.index, m2.index + m2[0].length]);
-    vals.push({ lo: p.v, hi: p.v, loVal: p, hiVal: p, kind: p.kind, start: m2.index });
+    vals.push({ lo: p.v, hi: p.v, loVal: p, hiVal: p, kind: p.kind, start: m2.index, qualifier: qualifierOf(sent, m2.index) });
   }
   vals.sort((x, y) => x.start - y.start);
   return vals;
@@ -177,40 +371,86 @@ function extractItems(text, mode) {
     const used = new Array(vals.length).fill(false);
     // 分部营收优先，避免与总营收重复计数
     const mentions = [];
+    const segSpans = [];
     let sm;
     SEG_RE.lastIndex = 0;
     while ((sm = SEG_RE.exec(sent))) {
       const name = sm[1].trim();
       if (/^(total|net|the|and|of)$/i.test(name)) continue;
+      /* sentence-initial verbs/pronouns are not segment names:
+         "We expect revenue...", "We raised revenue guidance..." */
+      if (/^(we|the company|management|it|they)\b/i.test(name)) continue;
+      if (/\b(expect|expects|expected|raised|raise|reaffirm|reaffirmed|guidance|forecast|outlook|anticipate|anticipates|project|projects|believe|believes|see|sees|report|reported|announce|announced)\b/i.test(name)) continue;
       mentions.push({ key: "seg:" + name.toLowerCase(), label: name + " revenue", at: sm.index, want: "num" });
+      segSpans.push([sm.index, sm.index + sm[0].length]);
     }
     for (const mt of METRICS) {
       const mm = sent.match(mt.re);
-      if (mm) mentions.push({ key: mt.key, label: mt.label, at: sent.indexOf(mm[0]), want: mt.want });
+      if (!mm) continue;
+      const at = sent.indexOf(mm[0]);
+      if (segSpans.some(sp => at >= sp[0] && at < sp[1])) continue;
+      mentions.push({ key: mt.key, label: mt.label, at, want: mt.want, expense: !!mt.expense, loss: !!mt.loss });
     }
     mentions.sort((a, b) => a.at - b.at);
     const seenKey = {};
-    for (const mn of mentions) {
-      if (seenKey[mn.key]) continue;
-      // 找离该提及最近的未用值（优先其后）
+    mentions.forEach((mn, mi) => {
+      if (seenKey[mn.key]) return;
+      const nextAt = mi + 1 < mentions.length ? mentions[mi + 1].at : Infinity;
+      // 优先取提及之后、下一个提及之前的值；没有再退回最近的未用值
       let best = -1, bestScore = 1e9;
       for (let i = 0; i < vals.length; i++) {
         if (used[i]) continue;
-        const d = vals[i].start >= mn.at ? (vals[i].start - mn.at) : (mn.at - vals[i].start) + 500;
+        if (vals[i].start < mn.at || vals[i].start >= nextAt) continue;
+        const d = vals[i].start - mn.at;
         if (d < bestScore) { bestScore = d; best = i; }
       }
-      if (best < 0) continue;
+      if (best < 0) {
+        for (let i = 0; i < vals.length; i++) {
+          if (used[i]) continue;
+          const d = vals[i].start >= mn.at ? (vals[i].start - mn.at) : (mn.at - vals[i].start) + 500;
+          if (d < bestScore) { bestScore = d; best = i; }
+        }
+      }
+      if (best < 0) return;
       used[best] = true; seenKey[mn.key] = true;
       const v = vals[best];
-      const isGrowth = v.kind === "pct" && GROWTH_RE.test(sent) && (mn.key === "revenue");
+      /* 下降类变化量取负（v1.2.1 起百分比，v1.2.2 扩展 pp/bp）：decline 5% -> -5，区间两端同翻 */
+      let qualifier = v.qualifier, expense = !!mn.expense;
+      if ((v.kind === "pct" || v.kind === "pp" || v.kind === "bp") && v.lo >= 0 && directionSign(sent, v.start) < 0) {
+        const loVal = { ...v.hiVal, v: -v.hiVal.v, sign: -1 };
+        const hiVal = { ...v.loVal, v: -v.loVal.v, sign: -1 };
+        v.loVal = loVal; v.hiVal = hiVal;
+        const t = v.lo; v.lo = -v.hi; v.hi = -t;
+        /* "decline at least 5%" = 跌幅下限：换成 cap 语义且超 cap 为 miss；
+           "decline up to 5%" = 跌幅上限：换成 floor 语义 */
+        if (qualifier === "atLeast") { qualifier = "upTo"; expense = true; }
+        else if (qualifier === "upTo") { qualifier = "atLeast"; }
+      }
+      /* loss magnitudes compare as positive amounts: a wider loss is a miss
+         whether written $150M, -$150M or ($150M) */
+      if (mn.loss && v.kind === "num") {
+        const loV = { ...v.loVal, v: Math.abs(v.loVal.v), sign: 1 };
+        const hiV = { ...v.hiVal, v: Math.abs(v.hiVal.v), sign: 1 };
+        v.loVal = Math.abs(v.lo) <= Math.abs(v.hi) ? loV : hiV;
+        v.hiVal = Math.abs(v.lo) <= Math.abs(v.hi) ? hiV : loV;
+        const alo = Math.min(Math.abs(v.lo), Math.abs(v.hi));
+        v.hi = Math.max(Math.abs(v.lo), Math.abs(v.hi)); v.lo = alo;
+      }
+      const isGrowth = v.kind === "pct" && (GROWTH_RE.test(sent) || DECLINE_RE.test(sent)) && (mn.key === "revenue");
       items.push({
         key: isGrowth ? "revenue_growth" : mn.key,
         label: isGrowth ? "Revenue growth" : mn.label,
         want: isGrowth ? "pct" : mn.want,
+        expense,
+        qualifier,
+        basis: basisTagOf(sent, mn.at, v.start, nextAt === Infinity ? sent.length : nextAt),
+        share: shareTagOf(sent, mn.at, v.start, nextAt === Infinity ? sent.length : nextAt),
+        cc: ccTagOf(sent),
+        period: periodOf(sent, v.start),
         lo: v.lo, hi: v.hi, loVal: v.loVal, hiVal: v.hiVal, kind: v.kind,
         sent
       });
-    }
+    });
     vals.forEach((v, i) => { if (!used[i]) leftover.push(v.loVal.raw); });
   }
   return { items, leftover };
@@ -221,7 +461,7 @@ function splitActual(text) {
   const actSents = [], newGuideSents = [];
   for (const s of splitSentences(text)) {
     const hasFuture = FUTURE_RE.test(s);
-    const firstValAt = s.search(/\$?\d/);
+    const firstValAt = s.search(/[$€£¥]?\d/);
     const pastBefore = firstValAt > 0 && PAST_RE.test(s.slice(0, firstValAt + 12));
     if (hasFuture && !pastBefore) newGuideSents.push(s); else actSents.push(s);
   }
@@ -229,6 +469,61 @@ function splitActual(text) {
 }
 
 /* ============ 对账 ============ */
+function judge(gi, ai) {
+  const gCur = gi.loVal.cur, aCur = ai.loVal.cur;
+  if ((gCur || aCur) && gCur !== aCur) {
+    return { status: "basis", note: "Currency mismatch: guidance in " + (gCur || "an unspecified currency") + ", the actual in " + (aCur || "an unspecified currency") + ". Not judged — check the reporting currency by eye." };
+  }
+  if (ai.kind !== gi.kind) {
+    if (gi.kind === "bp" || ai.kind === "bp") {
+      const bp = gi.kind === "bp" ? gi.lo : ai.lo;
+      return { status: "basis", note: "Basis check: one side is in basis points (" + trimNum(bp) + "bp ≈ " + trimNum(bp / 100) + " percentage points of change), the other is a level. Not judged — compare the change by eye." };
+    }
+    if (gi.kind === "pp" || ai.kind === "pp") {
+      return { status: "basis", note: "Basis check: one side is in percentage points (a change), the other is a percentage level. Not judged." };
+    }
+    return { status: "basis", note: "Basis mismatch: guidance gave " + (gi.kind === "pct" ? "a percentage" : "a money/count figure") + ", the actuals gave " + (ai.kind === "pct" ? "a percentage" : "a money/count figure") + ". Not judged." };
+  }
+  const av = ai.lo;
+  const mid = (gi.lo + gi.hi) / 2;
+  const approx = gi.qualifier === "approx";
+  let status, note;
+  if (gi.qualifier === "below") {
+    if (av < gi.hi) { status = "ok"; note = "Below the guided ceiling, as guided"; }
+    else { status = "miss"; note = "At or above the guided ceiling (guidance was below " + fmtVal(gi.hiVal) + ") by " + pct1((av - gi.hi) / (Math.abs(gi.hi) || 1) * 100) + "%"; }
+  } else if (gi.qualifier === "above") {
+    if (av > gi.lo) { status = "ok"; note = "Above the guided floor, as guided"; }
+    else { status = "miss"; note = "At or below the guided floor (guidance was above " + fmtVal(gi.loVal) + ") by " + pct1((gi.lo - av) / (Math.abs(gi.lo) || 1) * 100) + "%"; }
+  } else if (gi.qualifier === "atLeast") {
+    const floor = approx ? gi.lo - Math.abs(gi.lo) * 0.02 : gi.lo;
+    if (av >= floor) { status = "ok"; note = "At or above the guided minimum"; }
+    else { status = "miss"; note = "Below the guided minimum by " + pct1((gi.lo - av) / (Math.abs(gi.lo) || 1) * 100) + "%"; }
+  } else if (gi.qualifier === "upTo") {
+    const cap = approx ? gi.hi + Math.abs(gi.hi) * 0.02 : gi.hi;
+    if (av <= cap) { status = "ok"; note = "At or below the guided cap"; }
+    else if (gi.expense) { status = "miss"; note = "Overspent: above the guided cap by " + pct1((av - gi.hi) / (Math.abs(gi.hi) || 1) * 100) + "%"; }
+    else { status = "beat"; note = "Above the guided cap by " + pct1((av - gi.hi) / (Math.abs(gi.hi) || 1) * 100) + "%"; }
+  } else if (approx && gi.lo === gi.hi && Math.abs(av - gi.lo) <= Math.abs(gi.lo) * 0.02) {
+    status = "ok"; note = "Within approximate tolerance (±2% of the guided figure)";
+  } else {
+    let lo = gi.lo, hi = gi.hi;
+    if (approx) { lo -= Math.abs(lo) * 0.02; hi += Math.abs(hi) * 0.02; }
+    if (av >= lo && av <= hi) {
+      status = "ok";
+      note = approx && (av < gi.lo || av > gi.hi) ? "Within approximate tolerance (±2% of the guided range)"
+        : (gi.lo === gi.hi ? "Matched the guidance" : "Inside the guidance range");
+    } else if (av > hi) {
+      if (gi.expense) { status = "miss"; note = "Overspent: above the top of the guidance by " + pct1((av - gi.hi) / (Math.abs(gi.hi) || 1) * 100) + "%"; }
+      else { status = "beat"; note = "Above the top of the range by " + pct1((av - gi.hi) / (Math.abs(gi.hi) || 1) * 100) + "%"; }
+    } else {
+      if (gi.expense) { status = "ok"; note = "Below the guidance (underspend) by " + pct1((gi.lo - av) / (Math.abs(gi.lo) || 1) * 100) + "%"; }
+      else { status = "miss"; note = "Below the bottom of the range by " + pct1((gi.lo - av) / (Math.abs(gi.lo) || 1) * 100) + "%"; }
+    }
+  }
+  if (mid > 0 && av >= 0) note += "; attainment vs midpoint " + pct1(av / mid * 100) + "%";
+  return { status, note };
+}
+
 function reconcile(guideText, actualText) {
   const g = extractItems(guideText, "guide");
   const split = splitActual(actualText);
@@ -238,21 +533,51 @@ function reconcile(guideText, actualText) {
   for (const it of a.items) { (byKey[it.key] = byKey[it.key] || []).push(it); }
   const rows = [];
   for (const gi of g.items) {
-    const cands = byKey[gi.key] || [];
-    const ai = cands.find(c => c.kind === gi.kind) || cands[0];
-    if (!ai) { rows.push({ g: gi, a: null, status: "missing", note: "Not found in the actuals text" }); continue; }
-    if (ai.kind !== gi.kind || (gi.want === "pct") !== (ai.kind === "pct")) {
-      rows.push({ g: gi, a: ai, status: "basis", note: "Basis mismatch: guidance gave " + (gi.kind === "pct" ? "a percentage" : "a money/count figure") + ", the actuals gave " + (ai.kind === "pct" ? "a percentage" : "a money/count figure") + ". Not judged." });
-      continue;
+    let cands = byKey[gi.key] || [];
+    /* period mismatch (quarter guidance vs full-year actual or reverse):
+       never judge across periods; an unmarked actual still pairs */
+    if (gi.period && cands.length) {
+      const samePeriod = cands.filter(c => !c.period || c.period === gi.period);
+      if (!samePeriod.length) {
+        rows.push({ g: gi, a: cands[0], status: "basis", note: "Period mismatch: guidance is for the " + gi.period + ", the actuals figure is for the " + cands[0].period + ". Not judged — paste the matching period." });
+        continue;
+      }
+      cands = samePeriod;
     }
-    const mid = (gi.lo + gi.hi) / 2;
-    const av = ai.lo;
-    let status, note;
-    if (av >= gi.lo && av <= gi.hi) { status = "ok"; note = "Inside the guidance range"; }
-    else if (av > gi.hi) { status = "beat"; note = "Above the top of the range by " + pct1((av - gi.hi) / Math.abs(gi.hi || 1) * 100) + "%"; }
-    else { status = "miss"; note = "Below the bottom of the range by " + pct1((gi.lo - av) / Math.abs(gi.lo || 1) * 100) + "%"; }
-    if (mid) note += "; attainment vs midpoint " + pct1(av / mid * 100) + "%";
-    rows.push({ g: gi, a: ai, status, note });
+    if (gi.share && cands.length) {
+      const sameShare = cands.filter(c => !c.share || c.share === gi.share);
+      if (!sameShare.length) {
+        rows.push({ g: gi, a: cands[0], status: "basis", note: "Basis mismatch: guidance is " + gi.share + " EPS, the actuals only give " + cands[0].share + " EPS. Not judged." });
+        continue;
+      }
+      cands = sameShare;
+    }
+    if (gi.cc && cands.length) {
+      const sameCc = cands.filter(c => !c.cc || c.cc === gi.cc);
+      if (!sameCc.length) {
+        rows.push({ g: gi, a: cands[0], status: "basis", note: "Basis mismatch: guidance is " + (gi.cc === "constant" ? "constant-currency" : "as reported") + ", the actual is " + (cands[0].cc === "constant" ? "constant-currency" : "as reported") + ". Not judged." });
+        continue;
+      }
+      cands = sameCc;
+    }
+    let ai = null;
+    if (gi.basis) {
+      ai = cands.find(c => c.basis === gi.basis && c.kind === gi.kind)
+        || cands.find(c => c.basis === gi.basis)
+        || cands.find(c => !c.basis && c.kind === gi.kind)
+        || cands.find(c => !c.basis);
+      if (!ai && cands.length) {
+        rows.push({ g: gi, a: cands[0], status: "basis", note: "Basis mismatch: guidance is " + (gi.basis === "nongaap" ? "Non-GAAP" : "GAAP") + ", the actuals only give " + (cands[0].basis === "nongaap" ? "Non-GAAP" : "GAAP") + ". Not judged." });
+        continue;
+      }
+    } else {
+      ai = cands.find(c => !c.basis && c.kind === gi.kind)
+        || cands.find(c => c.kind === gi.kind)
+        || cands[0];
+    }
+    if (!ai) { rows.push({ g: gi, a: null, status: "missing", note: "Not found in the actuals text" }); continue; }
+    const j = judge(gi, ai);
+    rows.push({ g: gi, a: ai, status: j.status, note: j.note });
   }
   return { rows, newGuide: ng.items, leftover: g.leftover };
 }
@@ -280,14 +605,14 @@ function render(res, title) {
   let h = '<div class="verdict ' + cls + '">' + esc(head) + "</div>";
   h += '<div class="counts">Guidance items ' + rows.length + " · Judged " + judged + (title ? " · " + esc(title) : "") + "</div>";
   if (rows.length) {
-    h += "<table><tr><th>Item</th><th>Guidance</th><th>Actual</th><th>Verdict</th><th>Side by side</th></tr>";
+    h += "<table><thead><tr><th>Item</th><th>Guidance</th><th>Actual</th><th>Verdict</th><th>Side by side</th></tr></thead><tbody>";
     for (const r of rows) {
       const st = STATUS[r.status];
       h += "<tr><td><b>" + esc(r.g.label) + "</b></td><td>" + esc(fmtItem(r.g)) + "</td><td>" +
         (r.a ? esc(fmtItem(r.a)) : "—") + '</td><td><span class="' + st[0] + '">' + st[1] + "</span><br>" + esc(r.note) + "</td>" +
         '<td class="src">Guidance: ' + esc(trunc(r.g.sent)) + (r.a ? "<br>Actual: " + esc(trunc(r.a.sent)) : "") + "</td></tr>";
     }
-    h += "</table>";
+    h += "</tbody></table>";
   }
   if (res.newGuide.length) {
     h += '<h3 class="sec">New guidance in this release (auto-extracted; next quarter\'s left column)</h3><div class="archive">';
@@ -299,29 +624,185 @@ function render(res, title) {
   }
   const missLines = rows.filter(r => r.status === "miss").map(r => "Missed: " + r.g.label + ", guidance " + fmtItem(r.g) + ", actual " + (r.a ? fmtItem(r.a) : "—"));
   const sum = "Guidance reconciliation summary" + (title ? " (" + title + ")" : "") + ": " + rows.length + " items. Met " + n("ok") + ", beat " + n("beat") + ", missed " + n("miss") + ", basis check " + n("basis") + ", not mentioned " + n("missing") + "." + (missLines.length ? "\n" + missLines.join("\n") : "");
-  h += '<h3 class="sec">Summary (copyable)</h3><textarea class="summary" readonly id="sumBox">' + esc(sum) + '</textarea>';
+  h += '<h3 class="sec no-print">Summary (copyable)</h3><textarea class="summary no-print" readonly id="sumBox">' + esc(sum) + '</textarea>';
   h += '<div class="toolbar"><button class="ghost" id="copySum">Copy summary</button></div>';
   return h;
 }
 function trunc(s) { return s.length > 110 ? s.slice(0, 110) + "…" : s; }
 
+/* ============ 导出：Markdown / CSV 纯函数（v1.2，全部本地） ============ */
+function basisLabel(r) {
+  const b = (r.g && r.g.basis) || (r.a && r.a.basis);
+  return b === "nongaap" ? "Non-GAAP" : b === "gaap" ? "GAAP" : "";
+}
+function guidedLabel(it) {
+  const q = it.qualifier === "approx" ? "≈ " : it.qualifier === "atLeast" ? "≥ " : it.qualifier === "upTo" ? "≤ " : it.qualifier === "below" ? "< " : it.qualifier === "above" ? "> " : "";
+  return q + fmtItem(it);
+}
+/* Variance vs the guidance midpoint; blank when there is nothing comparable
+   (not mentioned, or a basis mismatch between unlike kinds/currencies). */
+function varianceLabel(r) {
+  if (!r.a || r.g.kind !== r.a.kind) return "";
+  const gCur = r.g.loVal.cur, aCur = r.a.loVal.cur;
+  if (gCur && aCur && gCur !== aCur) return "";
+  const mid = (r.g.lo + r.g.hi) / 2;
+  const diff = r.a.lo - mid;
+  let abs;
+  if (r.g.kind === "pct") abs = (diff > 0 ? "+" : "") + trimNum(diff) + " pp";
+  else abs = (diff > 0 ? "+" : "") + fmtVal({ v: diff, kind: r.g.kind, cur: gCur || aCur });
+  if (mid === 0) return abs + " vs midpoint";
+  return abs + " (" + (diff > 0 ? "+" : "") + pct1(diff / Math.abs(mid) * 100) + "% vs midpoint)";
+}
+function verdictLabel(r) { return STATUS[r.status] ? STATUS[r.status][1] : r.status; }
+function mdCell(s) { return String(s == null ? "" : s).replace(/\r?\n/g, " ").replace(/\|/g, "\\|"); }
+function csvCell(s) {
+  let t = String(s == null ? "" : s);
+  if (/^[=+\-@\t\r]/.test(t)) t = "'" + t;   /* formula-injection guard */
+  return /[",\r\n]/.test(t) ? '"' + t.replace(/"/g, '""') + '"' : t;
+}
+function pad2(n) { return (n < 10 ? "0" : "") + n; }
+function reportDateLabel(d) {
+  if (typeof d === "string" && d) return d;
+  const dt = d instanceof Date && !isNaN(d) ? d : new Date();
+  return dt.getFullYear() + "-" + pad2(dt.getMonth() + 1) + "-" + pad2(dt.getDate()) +
+    " " + pad2(dt.getHours()) + ":" + pad2(dt.getMinutes());
+}
+function exportFilename(ext, d) {
+  const dt = d instanceof Date && !isNaN(d) ? d : new Date();
+  return "guidance-reconciler-report-" + dt.getFullYear() + pad2(dt.getMonth() + 1) + pad2(dt.getDate()) +
+    "-" + pad2(dt.getHours()) + pad2(dt.getMinutes()) + "." + ext;
+}
+function buildMarkdownReport(result, meta) {
+  meta = meta || {};
+  const rows = result.rows || [];
+  const n = s => rows.filter(r => r.status === s).length;
+  const lines = [];
+  lines.push("# Guidance Reconciler — Report");
+  lines.push("");
+  lines.push("- Tool: Guidance Reconciler v1.2.2 (MiaoBuilds Tool No.002)");
+  lines.push("- Date: " + reportDateLabel(meta.date));
+  if (meta.title) lines.push("- Company / period: " + mdCell(meta.title));
+  lines.push("- Generated locally — nothing was uploaded.");
+  lines.push("");
+  lines.push("## Summary");
+  lines.push("");
+  lines.push("- Guidance items: " + rows.length);
+  lines.push("- Met: " + n("ok"));
+  lines.push("- Beat: " + n("beat"));
+  lines.push("- Missed: " + n("miss"));
+  lines.push("- Basis check: " + n("basis"));
+  lines.push("- Not mentioned: " + n("missing"));
+  lines.push("");
+  lines.push("## Items");
+  lines.push("");
+  lines.push("| Item | Basis | Guided | Actual | Verdict | Variance | Note |");
+  lines.push("|---|---|---|---|---|---|---|");
+  for (const r of rows) {
+    lines.push("| " + [r.g.label, basisLabel(r) || "—", guidedLabel(r.g),
+      r.a ? fmtItem(r.a) : "—", verdictLabel(r), varianceLabel(r) || "—", r.note]
+      .map(mdCell).join(" | ") + " |");
+  }
+  if (rows.length) {
+    lines.push("");
+    lines.push("## Source excerpts");
+    lines.push("");
+    for (const r of rows) {
+      lines.push("- **" + mdCell(r.g.label) + "** — Guidance: " + mdCell(r.g.sent) +
+        (r.a ? " Actual: " + mdCell(r.a.sent) : ""));
+    }
+  }
+  if (result.newGuide && result.newGuide.length) {
+    lines.push("");
+    lines.push("## New guidance in this release (archive)");
+    lines.push("");
+    for (const it of result.newGuide) lines.push("- " + mdCell(it.label) + ": " + mdCell(guidedLabel(it)));
+  }
+  if (result.leftover && result.leftover.length) {
+    lines.push("");
+    lines.push("## Unclassified numbers (in the guidance text, matched to no metric)");
+    lines.push("");
+    lines.push(mdCell(result.leftover.slice(0, 12).join(", ")));
+  }
+  lines.push("");
+  return lines.join("\n");
+}
+function buildCsvReport(result) {
+  const rows = result.rows || [];
+  const lines = ["item,guided,actual,verdict,variance,basis"];
+  for (const r of rows) {
+    lines.push([r.g.label, guidedLabel(r.g), r.a ? fmtItem(r.a) : "",
+      verdictLabel(r), varianceLabel(r), basisLabel(r)].map(csvCell).join(","));
+  }
+  return lines.join("\n") + "\n";
+}
+
 if (typeof document !== "undefined") {
   const $ = id => document.getElementById(id);
-  $("run").addEventListener("click", () => {
-    $("report").innerHTML = render(reconcile($("guide").value, $("actual").value), $("title").value.trim());
+  let lastResult = null, lastTitle = "";
+  function showResult(res, title) {
+    lastResult = res; lastTitle = title;
+    $("report").innerHTML = render(res, title);
     const c = $("copySum");
     if (c) c.addEventListener("click", () => { $("sumBox").select(); document.execCommand("copy"); });
+    const has = !!(res && res.rows && res.rows.length);
+    $("exportBar").classList.toggle("show", has);
+    $("exportStatus").textContent = "";
+    $("printMeta").textContent = has
+      ? "Guidance Reconciler v1.2.2 · " + reportDateLabel() + (title ? " · " + title : "") +
+        " · Generated locally — nothing was uploaded."
+      : "";
+  }
+  function copyText(text, done) {
+    if (navigator.clipboard && navigator.clipboard.writeText) {
+      navigator.clipboard.writeText(text).then(() => done(true), () => copyFallback(text, done));
+    } else copyFallback(text, done);
+  }
+  function copyFallback(text, done) {
+    const ta = document.createElement("textarea");
+    ta.value = text; ta.style.position = "fixed"; ta.style.opacity = "0";
+    document.body.appendChild(ta); ta.select();
+    let ok = false;
+    try { ok = document.execCommand("copy"); } catch (e) { ok = false; }
+    document.body.removeChild(ta);
+    done(ok);
+  }
+  function download(name, text, type) {
+    const url = URL.createObjectURL(new Blob([text], { type }));
+    const a = document.createElement("a");
+    a.href = url; a.download = name;
+    document.body.appendChild(a); a.click(); document.body.removeChild(a);
+    setTimeout(() => URL.revokeObjectURL(url), 1000);
+  }
+  $("copyMd").addEventListener("click", () => {
+    if (!lastResult) return;
+    copyText(buildMarkdownReport(lastResult, { title: lastTitle }), ok => {
+      $("exportStatus").textContent = ok ? "Markdown copied." : "Copy failed — use Download .md instead.";
+    });
+  });
+  $("dlMd").addEventListener("click", () => {
+    if (!lastResult) return;
+    download(exportFilename("md"), buildMarkdownReport(lastResult, { title: lastTitle }), "text/markdown;charset=utf-8");
+  });
+  $("dlCsv").addEventListener("click", () => {
+    if (!lastResult) return;
+    /* BOM so spreadsheet apps read the UTF-8 CSV correctly; the builder stays clean. */
+    download(exportFilename("csv"), "\ufeff" + buildCsvReport(lastResult), "text/csv;charset=utf-8");
+  });
+  $("printBtn").addEventListener("click", () => window.print());
+  $("run").addEventListener("click", () => {
+    showResult(reconcile($("guide").value, $("actual").value), $("title").value.trim());
   });
   $("demo").addEventListener("click", () => {
     $("guide").value = DEMO_G; $("actual").value = DEMO_A; $("title").value = "NorthPeak (fictional demo)";
-    $("report").innerHTML = render(reconcile(DEMO_G, DEMO_A), "NorthPeak (fictional demo)");
-    const c = $("copySum");
-    if (c) c.addEventListener("click", () => { $("sumBox").select(); document.execCommand("copy"); });
+    showResult(reconcile(DEMO_G, DEMO_A), "NorthPeak (fictional demo)");
   });
   $("clear").addEventListener("click", () => {
     $("guide").value = ""; $("actual").value = ""; $("title").value = ""; $("report").innerHTML = "";
+    lastResult = null; lastTitle = "";
+    $("exportBar").classList.remove("show");
+    $("exportStatus").textContent = ""; $("printMeta").textContent = "";
   });
-  console.log("Guidance Reconciler v1 · MiaoBuilds · English edition of KWSYZ-4B7D");
+  console.log("Guidance Reconciler v1.2.2 · MiaoBuilds · English edition of KWSYZ-4B7D");
 }
 </script>
 </body>
